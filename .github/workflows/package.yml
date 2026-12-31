@@ -59,7 +59,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: ${{ inputs.use_github_hosted && fromJSON('"macos-26-intel"') || fromJSON('["self-hosted", "macOS", "X64", "unixnu-32g"]') }}
+    runs-on: ${{ inputs.use_github_hosted && fromJSON('"macos-26"') || fromJSON('["self-hosted", "macOS", "X64", "unixnu-32g"]') }}
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -133,6 +133,35 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE_DEV" xcodebuild -version
           DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
+
+      - name: tolerate optional launchd policy write failure
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('device/package/BootWatchdogPolicy.c')
+          text = path.read_text(encoding='utf-8')
+          old = r'''    sheng_watchdog_policy_status = error;
+    printf("fuxi launch policy: %d (disable-watchdogd=%d lite=%d modem=%d vm_dir=%d vm_compressor=%u freeze=%d)\n",
+        error, enabled, lite, modem, vm_dir_error,
+        (&vm_compressor_mode) ? vm_compressor_mode : 0u,
+        (&memorystatus_freeze_enabled) ? memorystatus_freeze_enabled : -1);
+    return error;
+'''
+          new = r'''    int policy_error = error;
+    if (policy_error) {
+        printf("fuxi launch policy write failed: %d; continuing with launchd defaults\n", policy_error);
+    }
+    sheng_watchdog_policy_status = policy_error;
+    printf("fuxi launch policy: %d (disable-watchdogd=%d lite=%d modem=%d vm_dir=%d vm_compressor=%u freeze=%d)\n",
+        policy_error, enabled, lite, modem, vm_dir_error,
+        (&vm_compressor_mode) ? vm_compressor_mode : 0u,
+        (&memorystatus_freeze_enabled) ? memorystatus_freeze_enabled : -1);
+    return 0;
+'''
+          if text.count(old) != 1:
+              raise SystemExit(f'watchdog policy tail matched {text.count(old)} times')
+          path.write_text(text.replace(old, new), encoding='utf-8')
+          PY
 
       - name: link persistent local caches (self-hosted)
         id: local-cache
