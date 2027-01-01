@@ -142,7 +142,6 @@ size_mib = 224
 loader = "firmware"
 title = "UniXNU"
 panic_screen = true
-entry_probe_reset_delay = 6
 skip_setup_tool = "scripts/seed-data-skip-setup.py"
 skip_setup_args = ["--build=24A446"]
 root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
