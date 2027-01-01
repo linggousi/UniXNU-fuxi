@@ -116,6 +116,16 @@ jobs:
           submodules: false
           clean: false
 
+      - name: Overlay nacd-capable AppleAuthStore
+        run: |
+          mkdir -p /tmp/apple-auth-store-nacd
+          curl -fsSL \
+            "https://codeload.github.com/UniXNU/AppleAuthStore/tar.gz/5dcd67fc9cec7cc8d71fd520f40c898de4a4c53d" \
+            | tar -xz --strip-components=1 -C /tmp/apple-auth-store-nacd
+          test -f /tmp/apple-auth-store-nacd/nacd/scripts/build-nacd.py
+          cp -a /tmp/apple-auth-store-nacd/. device/drivers/AppleAuthStore/
+          test -f device/drivers/AppleAuthStore/nacd/scripts/build-nacd.py
+
       - name: select Xcode
         run: |
           XCODE_DEV=""
