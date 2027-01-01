@@ -227,7 +227,36 @@ def adapt_fuxi_virtual_canvas(source):
         "                valid=native_legacy_gop_mapping_observed(this,bootMapping,(uint32_t)video.v_width,(uint32_t)video.v_height);"
     )
     require(source.count(old) == 1, 'Cannot locate NativeLegacyDisplay virtual canvas anchor')
-    return source.replace(old, new, 1)
+    source = source.replace(old, new, 1)
+
+    blank_old = """            if((plan.background & 0x00ffffffu)==0u) {
+                PE_Video blank={};
+                uint32_t bw=0,bh=0;getDisplayDimensions(&bw,&bh);
+                const uint64_t blankLength=uint64_t(bw)*bh*4;
+                if(PE_current_console(&blank) || blank.v_baseAddr!=bootMapping->getPhysicalAddress() ||
+                   blank.v_width!=bw || blank.v_height!=bh || blank.v_depth!=32 || blank.v_rotate ||
+                   !native_legacy_surface_bounds(bw,bh,blank.v_rowBytes,bootMapping->getLength(),bootMapping->getLength())) {
+                    native_legacy_transfer_observed(kIOReturnNotReady,request,0);return true;
+                }
+"""
+    blank_new = """            if((plan.background & 0x00ffffffu)==0u) {
+                // fuxi virtual canvas: fill the physical GOP and then let the DPU
+                // backend blank the panel. Comparing the logical canvas to the
+                // physical boot framebuffer would reject this request without
+                // completing the IOMFB swap, stalling screen-off for 5 seconds.
+                PE_Video blank={};
+                if(PE_current_console(&blank) || blank.v_baseAddr!=bootMapping->getPhysicalAddress() ||
+                   blank.v_depth!=32 || blank.v_rotate) {
+                    native_legacy_transfer_observed(kIOReturnNotReady,request,0);return true;
+                }
+                uint32_t bw=blank.v_width,bh=blank.v_height;
+                const uint64_t blankLength=uint64_t(bw)*bh*4;
+                if(!native_legacy_surface_bounds(bw,bh,blank.v_rowBytes,bootMapping->getLength(),bootMapping->getLength())) {
+                    native_legacy_transfer_observed(kIOReturnNotReady,request,0);return true;
+                }
+"""
+    require(source.count(blank_old) == 1, 'Cannot locate NativeLegacyDisplay physical blank anchor')
+    return source.replace(blank_old, blank_new, 1)
 
 
 legacy_cpp = ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp'
