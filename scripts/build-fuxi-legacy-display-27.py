@@ -195,7 +195,48 @@ for i in range(BASE, len(slots)):
 header += f'}};\nstatic_assert(sizeof(IOMobileFramebufferLegacy)=={abi["instance_size"]},"Actual original instance extent");\n'
 
 (OUT / 'OriginalLegacyFramebufferABI.h').write_text(header)
-print(run(['python3', ROOT / 'scripts/build-arm-driver.py', 'NativeLegacyDisplay'], text=True), end='')
+
+
+def adapt_fuxi_virtual_canvas(source):
+    old = (
+        "            installBootDimensions((uint32_t)video.v_width,(uint32_t)video.v_height);\n"
+        "            uint32_t width=0,height=0;getDisplayDimensions(&width,&height);\n"
+        "            valid=width==video.v_width && height==video.v_height;\n"
+        "            if(valid) {\n"
+        "                OSSafeReleaseNULL(bootMapping);bootMapping=mapping;mapping=nullptr;primary=video.v_display==1;\n"
+        "                valid=native_legacy_gop_mapping_observed(this,bootMapping,width,height);"
+    )
+    new = (
+        "            // fuxi: expose a native iPhone 17 (1206x2622 @3x = 402x874 pt)\n"
+        "            // logical canvas so third-party apps do not use Classic Mode\n"
+        "            // letterboxing. SM8550 DPU 9.0 VIG0 QSEED4 downscales to the\n"
+        "            // 1080x2400 panel. Override with fuxi-canvas=1080/1125/1170/1206.\n"
+        "            uint32_t canvasW=(uint32_t)video.v_width,canvasH=(uint32_t)video.v_height;\n"
+        "            if(video.v_width==1080u && video.v_height==2400u) {\n"
+        "                unsigned canvasArg=1206u;PE_parse_boot_argn(\"fuxi-canvas\",&canvasArg,sizeof(canvasArg));\n"
+        "                if(canvasArg==1206u){canvasW=1206u;canvasH=2622u;}\n"
+        "                else if(canvasArg==1170u){canvasW=1170u;canvasH=2532u;}\n"
+        "                else if(canvasArg==1125u){canvasW=1125u;canvasH=2436u;}\n"
+        "            }\n"
+        "            installBootDimensions(canvasW,canvasH);\n"
+        "            uint32_t width=0,height=0;getDisplayDimensions(&width,&height);\n"
+        "            valid=width==canvasW && height==canvasH;\n"
+        "            if(valid) {\n"
+        "                OSSafeReleaseNULL(bootMapping);bootMapping=mapping;mapping=nullptr;primary=video.v_display==1;\n"
+        "                IOLog(\"NativeLegacyDisplay: canvas=%ux%u physical=%ux%u\\n\",width,height,(unsigned)video.v_width,(unsigned)video.v_height);\n"
+        "                valid=native_legacy_gop_mapping_observed(this,bootMapping,(uint32_t)video.v_width,(uint32_t)video.v_height);"
+    )
+    require(source.count(old) == 1, 'Cannot locate NativeLegacyDisplay virtual canvas anchor')
+    return source.replace(old, new, 1)
+
+
+legacy_cpp = ROOT / 'drivers/GopFramebuffer/NativeLegacyDisplay.cpp'
+legacy_original = legacy_cpp.read_text()
+try:
+    legacy_cpp.write_text(adapt_fuxi_virtual_canvas(legacy_original))
+    print(run(['python3', ROOT / 'scripts/build-arm-driver.py', 'NativeLegacyDisplay'], text=True), end='')
+finally:
+    legacy_cpp.write_text(legacy_original)
 
 
 def macho(data):
