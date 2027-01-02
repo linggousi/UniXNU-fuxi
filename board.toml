@@ -267,6 +267,7 @@ kernel_args = [
   "bluetooth=1",
   "usb=1",
   "modem=1",
+  "vt-av1=0",
 ]
 
 [payload.runtime]
